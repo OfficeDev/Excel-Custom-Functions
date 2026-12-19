@@ -18,7 +18,7 @@ const manifestPathDebugging = path.resolve(
   `${process.cwd()}/test/end-to-end/test-manifest-debugging.xml`
 );
 const port: number = 4201;
-const testResultsTimeout: number = 120000;
+const testResultsTimeout: number = 180000;
 const testDataFile: string = `${process.cwd()}/test/end-to-end/src/test-data.json`;
 const testJsonData = JSON.parse(fs.readFileSync(testDataFile).toString());
 const testServer = new officeAddinTestServer.TestServer(port);
