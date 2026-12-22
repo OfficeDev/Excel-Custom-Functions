@@ -74,15 +74,44 @@ export async function stopDevServer(server: childProcess.ChildProcess | undefine
     return;
   }
   await new Promise<void>((resolve, reject) => {
-    server.once("exit", () => resolve());
-    if (process.platform === "win32") {
-      childProcess.execFile("taskkill", ["/PID", String(server.pid), "/T", "/F"], (error) => {
-        if (error) {
-          reject(error);
-        }
-      });
-    } else if (!server.kill()) {
-      reject(new Error(`Unable to stop dev server process ${server.pid}.`));
+    const timeout = 10000;
+    const timer = setTimeout(
+      () =>
+        finish(
+          new Error(`Timed out stopping dev server process ${server.pid} after ${timeout}ms.`)
+        ),
+      timeout
+    );
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      server.removeListener("exit", onExit);
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    };
+    const onExit = () => {
+      finish();
+    };
+    server.once("exit", onExit);
+    try {
+      if (process.platform === "win32") {
+        childProcess.execFile(
+          "taskkill",
+          ["/PID", String(server.pid), "/T", "/F"],
+          { timeout },
+          (error) => {
+            if (error) {
+              finish(error);
+            }
+          }
+        );
+      } else if (!server.kill()) {
+        finish(new Error(`Unable to stop dev server process ${server.pid}.`));
+      }
+    } catch (error) {
+      finish(error as Error);
     }
   });
 }

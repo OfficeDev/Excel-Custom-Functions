@@ -133,9 +133,10 @@ describe("Dev server readiness", function () {
         }
         return server;
       };
-      childProcess.execFile = (command: string, args: string[], callback: any) => {
+      childProcess.execFile = (command: string, args: string[], options: any, callback: any) => {
         assert.strictEqual(command, "taskkill");
         assert.deepStrictEqual(args, ["/PID", "1234", "/T", "/F"]);
+        assert.strictEqual(options.timeout, 10000);
         killed = true;
         server.emit("exit", null, "SIGTERM");
         callback(null);
