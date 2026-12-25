@@ -1,6 +1,7 @@
 import functionsJsonData from "./test-data.json";
 import { pingTestServer, sendTestResults } from "office-addin-test-helpers";
 import { addErrorResult, closeWorkbook, formatError, sleep } from "./test-helpers";
+import { readCalculatedValue } from "./calculation";
 
 /* global Office, document, Excel, run, navigator */
 const customFunctionsData = (<any>functionsJsonData).functions;
@@ -54,26 +55,14 @@ async function runCfTests(): Promise<void> {
   for (let key in customFunctionsData) {
     const formula: string = customFunctionsData[key].formula;
     const readCount: number = customFunctionsData[key].streaming != undefined ? 2 : 1;
-    let capturedValues: any[] = [];
+    await Excel.run(async (context: Excel.RequestContext) => {
+      const range = context.workbook.getSelectedRange();
+      range.formulas = [[formula]];
+      await context.sync();
+    });
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await Excel.run(async (context: Excel.RequestContext) => {
-        const range = context.workbook.getSelectedRange();
-        range.formulas = [[formula]];
-        await context.sync();
-      });
-
-      await sleep(5000);
-
-      capturedValues = await readCFData(readCount);
-      const hasCalcError = capturedValues.some((value) => typeof value === "string" && value.includes("#CALC!"));
-      if (!hasCalcError) {
-        break;
-      }
-
-      // Re-enter formula when custom function registration/evaluation is still warming up.
-      await sleep(2000);
-    }
+    await sleep(5000);
+    const capturedValues = await readCFData(readCount, formula);
 
     for (const value of capturedValues) {
       addTestResult(key, value);
@@ -81,9 +70,10 @@ async function runCfTests(): Promise<void> {
   }
 }
 
-export async function readCFData(readCount: number): Promise<any[]> {
+export async function readCFData(readCount: number, formula: string): Promise<any[]> {
   return Excel.run(async (context: Excel.RequestContext) => {
     const capturedValues: any[] = [];
+    const deadline = Date.now() + 30000;
 
     // if this is a streaming function, we want to capture two values so we can
     // validate the function is indeed streaming
@@ -94,20 +84,15 @@ export async function readCFData(readCount: number): Promise<any[]> {
       }
 
       const range = context.workbook.getSelectedRange();
-      let value: any = undefined;
-
-      // Retry a few times when Excel still reports transient calculation errors.
-      for (let retry = 0; retry < 4; retry++) {
-        range.load("values");
-        await context.sync();
-        value = range.values?.[0]?.[0];
-
-        if (typeof value !== "string" || !value.includes("#CALC!")) {
-          break;
-        }
-
-        await sleep(2000);
-      }
+      const value = await readCalculatedValue(
+        async () => {
+          range.load("values");
+          await context.sync();
+          return range.values?.[0]?.[0];
+        },
+        formula,
+        Math.max(0, deadline - Date.now())
+      );
 
       capturedValues.push(value);
     }
